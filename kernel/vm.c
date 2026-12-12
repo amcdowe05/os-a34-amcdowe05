@@ -7,7 +7,7 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "fs.h"
-
+#include "vmstat.h"
 /*
  * the kernel's page table.
  */
@@ -487,5 +487,94 @@ ismapped(pagetable_t pagetable, uint64 va)
   if (*pte & PTE_V) {
     return 1;
   }
+  return 0;
+}
+
+
+static void
+vmprint_level(pagetable_t pt, int level, uint64 prefix)
+{
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pt[i];
+    uint64 va = prefix | ((uint64)i << PXSHIFT(level));
+    uint64 pa;
+
+    if ((pte & PTE_V) == 0 ||
+        va >= MAXVA - 2 * PGSIZE)
+      continue;
+
+    pa = PTE2PA(pte);
+
+    for (int d = 0; d < 3 - level; d++)
+      printk("| ");
+
+    printk("%d va=%p pte=%p pa=%p",
+           i, (void *)va, (void *)pte, (void *)pa);
+
+    if (pte & (PTE_R | PTE_W | PTE_X)) {
+      printk(" %c%c%c%c\n",
+             (pte & PTE_R) ? 'R' : '-',
+             (pte & PTE_W) ? 'W' : '-',
+             (pte & PTE_X) ? 'X' : '-',
+             (pte & PTE_U) ? 'U' : '-');
+    } else {
+      printk("\n");
+
+      if (level > 0)
+        vmprint_level((pagetable_t)pa, level - 1, va);
+    }
+  }
+}
+
+void
+vmprint(pagetable_t pt)
+{
+  printk("root %p\n", (void *)pt);
+
+  vmprint_level(pt, 2, 0);
+}
+
+
+static uint64
+count_ptpages(pagetable_t pt, int level)
+{
+  uint64 count = 1;
+
+  if (level == 0)
+    return count;
+
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pt[i];
+
+    if ((pte & PTE_V) &&
+        (pte & (PTE_R | PTE_W | PTE_X)) == 0) {
+      count += count_ptpages(
+          (pagetable_t)PTE2PA(pte), level - 1);
+    }
+  }
+
+  return count;
+}
+
+
+int
+vmstat(pagetable_t pt, uint64 sz, struct vmstat *st)
+{
+  uint64 pages = PGROUNDUP(sz) / PGSIZE;
+  uint64 resident = 0;
+
+  for (uint64 va = 0; va < sz; va += PGSIZE) {
+    pte_t *pte = walk(pt, va, 0);
+
+    if (pte && (*pte & PTE_V))
+      resident++;
+  }
+
+  st->sz = sz;
+  st->resident = resident;
+  st->lazy = pages - resident;
+  st->ptpages = count_ptpages(pt, 2);
+  st->freepages = kfreepages();
+
   return 0;
 }

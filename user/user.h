@@ -1,6 +1,13 @@
 #define SBRK_ERROR ((char *)-1)
 
 struct stat;
+struct vmstat {
+  uint64 sz;
+  uint64 resident;
+  uint64 lazy;
+  uint64 ptpages;
+  uint64 freepages;
+};
 
 // system calls
 int fork(void);
@@ -25,6 +32,8 @@ char *sys_sbrk(int, int);
 int pause(int);
 int uptime(void);
 int sync(void);
+int vmprint(void);
+int vmstat(struct vmstat *);
 
 // ulib.c
 int stat(const char *, struct stat *);
@@ -48,3 +57,18 @@ void printf(const char *, ...) __attribute__((format(printf, 1, 2)));
 // umalloc.c
 void *malloc(uint);
 void free(void *);
+
+
+
+void thread_init(void);
+int thread_create(void (*fn)(void *), void *arg);
+void thread_yield(void);
+void thread_exit(void) __attribute__((noreturn));
+int thread_join(int tid);
+int thread_self(void);
+struct mutex {
+  int locked;
+};
+
+void mutex_lock(struct mutex *m);
+void mutex_unlock(struct mutex *m);
